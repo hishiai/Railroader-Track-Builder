@@ -2,7 +2,6 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from uuid import uuid4
 
 from qgis.core import QgsApplication
 from qgis.PyQt.QtWidgets import QApplication
@@ -28,10 +27,10 @@ from .presets import GENERATION, Preset
 @dataclass(frozen=True)
 class ExportRequest:
     folder: str
-    name: str
     preset: Preset
     action: str
     track_mode: str
+    info: ModInfo | None = None
 
 
 def new_terrain(directory, graph, crs, progress):
@@ -79,7 +78,9 @@ def run_export(package, request, report_plan, progress):
     writes_track = action in ("track", "combined")
     creates_terrain = action in ("terrain", "combined")
     if new:
-        info = ModInfo(f"track-builder/map-{uuid4().hex}", request.name, "", "0.1.0", "", "")
+        info = request.info
+        if info is None:
+            raise ExportError("新規MODのマップ名、識別子、バージョンを入力してください。")
         identifier = info.identifier
         terrain = new_terrain(manifest_path.parent, graph, crs, progress.span(0, projection_start))
     else:

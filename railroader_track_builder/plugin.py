@@ -18,6 +18,7 @@ from . import PLUGIN_ID, PLUGIN_NAME, VERSION
 from .export_job import ExportRequest, run_export
 from .exporter.file_output import file_state
 from .exporter.line_processing import ExportOptions, import_fields, route_candidates
+from .exporter.project import ModInfo
 from .exporter.terrain import ExportCancelled, ExportError
 from .graph import EditorError, Graph
 from .import_lines import append_graph, import_graph, local_crs, same_layout
@@ -185,7 +186,7 @@ class BuilderPanel(QDockWidget):
         self.action.currentIndexChanged.connect(self.output_changed)
         self.output_mode.currentIndexChanged.connect(self.output_changed)
         self.preset.currentIndexChanged.connect(self.clear_plan)
-        self.track_name.textChanged.connect(self.clear_plan)
+        self.mod_fields["name"].textChanged.connect(self.clear_plan)
         self.folder.textChanged.connect(self.clear_plan)
         self.visibilityChanged.connect(self.visibility_changed)
         self.project.cleared.connect(self.reset_project)
@@ -307,9 +308,26 @@ class BuilderPanel(QDockWidget):
     def output_controls(self):
         group = QGroupBox("マップ出力", self)
         form = QFormLayout(group)
-        self.track_name = QLineEdit(group)
-        self.track_name.setPlaceholderText("新規MODの表示名")
-        form.addRow("マップ名", self.track_name)
+        self.output_mode = combo(group, (
+            ("新規MOD", "new"), ("既存MODに追加", "append"), ("既存MODの線路を全置換", "replace"),
+        ))
+        form.addRow("出力方式", self.output_mode)
+
+        self.mod_fields = {}
+        for key, title, placeholder in (
+            ("name", "マップ名", "新規MODの表示名"),
+            ("identifier", "MOD識別子", "例 example/my-map"),
+            ("version", "MODバージョン", "例 1.0.0"),
+            ("author", "作者（任意）", ""),
+            ("description", "説明（任意）", ""),
+            ("license", "ライセンス（任意）", "このマップMODのライセンス"),
+        ):
+            field = QLineEdit(group)
+            field.setPlaceholderText(placeholder)
+            form.addRow(title, field)
+            self.mod_fields[key] = field
+        self.mod_fields["version"].setText("0.1.0")
+
         self.folder = QLineEdit(group)
         self.folder.setPlaceholderText("Info.json、Data、Terrainを配置するフォルダ")
         self.folder.setToolTip("未作成のフォルダはパスを入力できます。")
@@ -327,10 +345,6 @@ class BuilderPanel(QDockWidget):
             ("線路のみ", "track"), ("地形計画のみ", "plan"),
         ))
         form.addRow("実行モード", self.action)
-        self.output_mode = combo(group, (
-            ("新規MOD", "new"), ("既存MODに追加", "append"), ("既存MODの線路を全置換", "replace"),
-        ))
-        form.addRow("出力方式", self.output_mode)
         self.plan_summary = label(group)
         self.plan_summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
         form.addRow(self.plan_summary)
@@ -817,7 +831,9 @@ class BuilderPanel(QDockWidget):
         self.plan_summary.clear()
 
     def output_changed(self, *_):
-        self.track_name.setEnabled(self.output_mode.currentData() == "new")
+        new = self.output_mode.currentData() == "new"
+        for field in self.mod_fields.values():
+            field.setEnabled(new)
         self.generate_button.setText("地形計画を表示" if self.action.currentData() == "plan" else "MODを生成")
         self.clear_plan()
 
@@ -836,10 +852,6 @@ class BuilderPanel(QDockWidget):
     def execute_export(self, action):
         session = self.require_session()
         track_mode = self.output_mode.currentData()
-        request = ExportRequest(
-            self.folder.text().strip(), self.track_name.text().strip(),
-            PRESETS[self.preset.currentData()], action, track_mode,
-        )
         self.stop_rectangle()
         self.stop_tool()
         if action in ("track", "combined") and track_mode == "replace":
@@ -851,6 +863,12 @@ class BuilderPanel(QDockWidget):
                 return
         self.output_status.setText("処理中…")
         try:
+            info = None
+            if track_mode == "new" and action in ("combined", "terrain"):
+                info = ModInfo(**{key: field.text().strip() for key, field in self.mod_fields.items()})
+            request = ExportRequest(
+                self.folder.text().strip(), PRESETS[self.preset.currentData()], action, track_mode, info,
+            )
             result = self.process(
                 "Railroader用のデータを準備しています…",
                 lambda progress: run_export(session.package, request, lambda plan: self.plan_summary.setText(plan.summary()), progress),
@@ -866,7 +884,8 @@ class BuilderPanel(QDockWidget):
             self.output_mode.blockSignals(True)
             self.output_mode.setCurrentIndex(self.output_mode.findData("append"))
             self.output_mode.blockSignals(False)
-            self.track_name.setEnabled(False)
+            for field in self.mod_fields.values():
+                field.setEnabled(False)
         self.output_status.setText(result)
 
     def layers_removed(self, *_):
