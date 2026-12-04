@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.env
+.env.*
+.venv/
+terrain-cache/
+Exporter/
+*.gpkg*
+*.riff
+*.tif
+*.tiff
+*.zip
