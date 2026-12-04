@@ -2,6 +2,8 @@
 
 QGIS で鉄道のラインを取り込み、線路と地形を含む Railroader 用マップ MOD を作るプラグインです。
 
+本プラグインのソースコードは OpenAI Codex で生成しました。
+
 ## インストール
 
 対象環境は Windows 11、QGIS 3.44.16 Solothurn LTR、Railroader 0.6.3 です。
