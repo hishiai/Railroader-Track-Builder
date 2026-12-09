@@ -131,6 +131,22 @@ class TrackMap:
         self.node_count = 0
         self.segment_count = 0
 
+    def horizontal_segments(self, progress):
+        points = {}
+        for key, node in self.nodes.items():
+            progress.check()
+            position = node.get("position") if isinstance(node, dict) else None
+            if isinstance(position, list) and len(position) == 3 and all(
+                type(value) in (int, float) and math.isfinite(value) for value in position
+            ):
+                points[key] = position[0], position[2]
+        for segment in self.segments.values():
+            progress.check()
+            if isinstance(segment, dict):
+                a, b = segment.get("a"), segment.get("b")
+                if isinstance(a, str) and isinstance(b, str) and a in points and b in points:
+                    yield points[a], points[b]
+
     def add_editor_graph(self, source, records, segments, progress):
         root = source.parent.parent
         blocked = self._reserved_ids | self.nodes.keys() | self.segments.keys()

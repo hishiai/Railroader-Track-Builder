@@ -63,7 +63,9 @@ def route_candidates(layer, fields, progress):
     request.setSubsetOfAttributes(attributes, layer.fields())
     request.setFeedback(progress.feedback)
     routes, companies = set(), set()
-    for feature in layer.getFeatures(request):
+    for count, feature in enumerate(layer.getFeatures(request), 1):
+        if count % 1000 == 0:
+            progress.set_label(f"抽出候補を読み込んでいます… {count:,} 地物を確認")
         progress.check()
         for name, choices in ((route_field, routes), (company_field, companies)):
             if name:

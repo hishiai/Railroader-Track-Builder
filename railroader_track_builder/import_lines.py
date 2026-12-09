@@ -1,12 +1,13 @@
 import math
+import re
 
 from qgis.core import (
-    QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException, QgsPointXY,
-    QgsTopologyPreservingSimplifier,
+    QgsCoordinateReferenceSystem, QgsTopologyPreservingSimplifier,
 )
 
 from .exporter.line_merge import xy
 from .exporter.line_processing import Projection, _simplify, collect_lines, connect_lines, import_fields, layer_crs, n02_fields
+from .exporter.project import complete_n02_source, n02_source_details
 from .exporter.terrain_plan import recommended_origin
 from .graph import EditorError, Graph, MIN_DISTANCE, Segment
 from .import_junctions import merge_junctions
@@ -21,6 +22,20 @@ def local_crs(latitude, longitude):
     if not crs.isValid():
         raise EditorError("編集用の座標参照系を設定できません。")
     return crs
+
+
+def source_attribution(layer, credits):
+    if "N02_003" not in n02_fields(layer):
+        return credits, ""
+    origin = layer.source().partition("|")[0]
+    marks = re.findall(r"(?:^|[/\\])N02-((?:19|20)\d{2}|\d{2})(?=[_./\\-])", origin, re.IGNORECASE)
+    years = {int(mark) + (2000 if len(mark) == 2 else 0) for mark in marks}
+    inferred_year = next(iter(years)) if len(years) == 1 else None
+    credits = complete_n02_source(credits, inferred_year)
+    year, url = n02_source_details(credits)
+    if year and url:
+        return credits, f"N02の出典 {year}年度のデータページを記録します。"
+    return credits, "N02の使用年度とデータページのURLを［出典の補足］に入力してください。"
 
 
 def import_graph(layer, options, origin, credits, progress, *, next_ids=(1, 1), existing_nodes=()):
@@ -116,38 +131,9 @@ def make_graph(lines, projection, options, fields, n02, credits, progress, next_
     return graph
 
 
-def same_layout(previous, previous_origin, current, current_origin, project, progress):
-    if len(previous.nodes) != len(current.nodes) or len(previous.segments) != len(current.segments):
-        return False
-    transform = None
-    if previous_origin != current_origin:
-        transform = QgsCoordinateTransform(local_crs(*previous_origin), local_crs(*current_origin), project)
-    # IDs may be renumbered for the destination. Match nodes in generation order so
-    # separate nodes at the same position remain distinct when comparing connections.
-    node_ids = {}
-    for old, new in zip(previous.nodes.values(), current.nodes.values()):
-        progress.check()
-        point = old.point
-        if transform is not None:
-            try:
-                projected = transform.transform(QgsPointXY(*point))
-            except QgsCsException:
-                return False
-            point = projected.x(), projected.y()
-        if not math.isclose(math.dist(point, new.point), 0.0, abs_tol=MIN_DISTANCE):
-            return False
-        node_ids[old.id] = new.id
-    for segment in previous.segments.values():
-        progress.check()
-        a, b = node_ids[segment.a], node_ids[segment.b]
-        if not current.incident[a].intersection(current.incident[b]):
-            return False
-    return True
-
-
 def append_graph(existing, imported):
     if not existing.nodes.keys().isdisjoint(imported.nodes) or not existing.segments.keys().isdisjoint(imported.segments):
-        raise EditorError("取り込み先のIDが変更されました。プレビューを作り直してください。")
+        raise EditorError("取り込み先のIDが変更されました。GeoPackageを開き直してください。")
     return Graph(
         existing.nodes | imported.nodes, existing.segments | imported.segments,
         imported.next_node, imported.next_segment,

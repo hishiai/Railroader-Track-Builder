@@ -12,8 +12,56 @@ from .terrain import ExportError, read_json
 
 SOURCES_NAME = "Terrain.sources.json"
 ATTRIBUTION_NAME = "DataAttribution.txt"
+N02_CREDIT = "線路: 国土交通省「国土数値情報（鉄道データ）」を加工して作成"
+N02_TERMS = "利用条件: https://nlftp.mlit.go.jp/ksj/other/faq.html"
 _PACK_ID = re.compile(r"([a-z0-9-]+(?:\.[a-z0-9-]+)*)/([a-z0-9-]+(?:\.[a-z0-9-]+)*)")
 _VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]?)\.(?:0|[1-9][0-9]?)[a-z]?")
+_N02_YEAR = re.compile(r"(?<!\d)((?:19|20)\d{2})\s*年度")
+_N02_URL = re.compile(
+    r"https?://nlftp\.mlit\.go\.jp/ksj/(?:gml|gmlold|jpgis)/datalist/"
+    r"(?:gmlold_)?KsjTmplt-N02(?:-[\w.]+)?\.html", re.IGNORECASE,
+)
+
+
+def n02_source_details(credits):
+    years = set(_N02_YEAR.findall(credits))
+    urls = set(_N02_URL.findall(credits))
+    year = int(next(iter(years))) if len(years) == 1 else None
+    url = next(iter(urls)) if len(urls) == 1 else None
+    if url:
+        match = re.search(r"-(202[1-5])\.html$", url)
+        if match:
+            page_year = int(match[1])
+            if year is not None and year != page_year:
+                return None, None
+            if not years:
+                year = page_year
+    return year, url
+
+
+def n02_source_page(year):
+    if 2021 <= year <= 2025:
+        page = year
+    elif 2015 <= year <= 2020:
+        page = 2020
+    elif year in (2005, 2006, 2007, 2008, 2011, 2012, 2013, 2014):
+        page = 2014
+    else:
+        return None
+    return f"https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-{page}.html"
+
+
+def complete_n02_source(credits, inferred_year=None):
+    year, url = n02_source_details(credits)
+    if not _N02_YEAR.search(credits):
+        year = year or inferred_year
+        if year:
+            credits = "\n".join(filter(None, (credits, f"N02使用年度 {year}年度")))
+    if year and not url and not _N02_URL.search(credits):
+        page = n02_source_page(year)
+        if page:
+            credits = f"{credits}\nN02データページ {page}"
+    return credits
 
 
 def mod_root(folder):
@@ -219,22 +267,26 @@ def stage_attribution(mod, staging, records, n02, line_credits, progress):
         if isinstance(record, dict):
             credits.extend(_terrain_credits(record))
     if n02:
-        credits.append(
-            "線路: 国土交通省「国土数値情報（鉄道データ）」を加工して作成\n"
-            "データ: https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html\n"
-            "利用条件: https://nlftp.mlit.go.jp/ksj/other/faq.html"
-        )
+        credits.append(f"{N02_CREDIT}\n{N02_TERMS}")
     credits.extend(f"線路データの出典・利用条件: {credit}" for credit in line_credits)
     if not credits:
         return None
     target = direct_path(mod / ATTRIBUTION_NAME)
     state = file_state(target)
     original = target.read_text(encoding="utf-8-sig") if state is not None else ""
-    sections = set(original.strip().split("\n\n"))
-    additions = [credit for credit in dict.fromkeys(credits) if credit not in sections]
-    if not additions:
+    sections = original.strip().split("\n\n")
+    changed = False
+    if n02:
+        legacy = f"{N02_CREDIT}\nデータ: {n02_source_page(2025)}\n{N02_TERMS}"
+        if legacy in sections:
+            sections = [section for section in sections if section != legacy]
+            changed = True
+    existing_sections = set(sections)
+    additions = [credit for credit in dict.fromkeys(credits) if credit not in existing_sections]
+    if not additions and not changed:
         return None
-    combined = "\n\n".join(filter(None, (original.rstrip(), *additions))) + "\n"
+    existing_text = "\n\n".join(sections) if changed else original.rstrip()
+    combined = "\n\n".join(filter(None, (existing_text, *additions))) + "\n"
     prepared = staging / ATTRIBUTION_NAME
     prepared.write_text(combined, encoding="utf-8", newline="\n")
     return Output(prepared, target, backup=True, expected=state)

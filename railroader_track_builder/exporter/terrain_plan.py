@@ -8,19 +8,24 @@ from qgis.core import (
     QgsField,
     QgsFillSymbol,
     QgsGeometry,
+    QgsLineSymbol,
+    QgsPalLayerSettings,
     QgsProject,
     QgsRectangle,
     QgsRendererCategory,
+    QgsSingleSymbolRenderer,
     QgsVectorLayer,
+    QgsVectorLayerSimpleLabeling,
 )
 from qgis.PyQt.QtCore import QVariant
 
 from .. import PLUGIN_ID
-from .line_processing import Projection, available_tiles, tile_mask
+from .line_processing import Projection, _line_geometries, available_tiles, tile_mask
 from .terrain import ExportError
 
 
 PLAN_NAME = "Track Builder 地形計画"
+GAPS_NAME = "Track Builder 地形が不足する線路"
 PLAN_PROPERTY = f"{PLUGIN_ID}/terrain_plan"
 
 
@@ -33,10 +38,10 @@ class TerrainPlan:
     node_radius: float
     needed: set
     existing: set
+    add_tiles: bool
     total_length: float
-    existing_length: float
     planned_length: float
-    uncovered_segment: str | None
+    uncovered: dict
     conflicts: list
 
     @property
@@ -44,25 +49,24 @@ class TerrainPlan:
         return self.needed - self.existing
 
     @property
-    def radius(self):
-        return max(max(abs(x), abs(y)) for x, y in self.needed)
+    def uncovered_segment(self):
+        return next(iter(self.uncovered), None)
 
     def summary(self):
-        radius = self.radius
-        area = len(self.needed) * self.dimension ** 2 / 1_000_000
         current = len(self.existing & self.needed)
-        unavailable = max(0.0, self.total_length - self.existing_length)
+        additional = len(self.missing) if self.add_tiles else 0
         lines = [
-            f"中心 緯度 {self.latitude:.8f}° / 経度 {self.longitude:.8f}°",
-            f"正方形方式 半径 {radius:,} タイル / 全 {(2 * radius + 1) ** 2:,} 枚",
-            f"Node周囲 {self.node_radius:g} mの必要タイル {len(self.needed):,} 枚 / {area:,.3f} km²",
-            f"必要範囲で生成済み {current:,} 枚 / 不足 {len(self.missing):,} 枚",
-            f"対象線路 {self.total_length / 1000:,.3f} km / "
-            f"出力可能 {self.existing_length / 1000:,.3f} km / 不足 {unavailable / 1000:,.3f} km",
+            f"必要タイル {len(self.needed):,} 枚 / 生成済み {current:,} 枚 / 追加予定 {additional:,} 枚",
         ]
-        if self.uncovered_segment is not None:
+        if self.uncovered:
             remaining = max(0.0, self.total_length - self.planned_length)
-            lines.append(f"生成後も地形が不足する線路 {remaining / 1000:,.3f} km（例 {self.uncovered_segment}）")
+            ids = list(self.uncovered)
+            shown = "、".join(ids[:8]) + (f" ほか {len(ids) - 8:,} 本" if len(ids) > 8 else "")
+            lines.append(f"出力後も地形が不足する線路 {remaining / 1000:,.3f} km / Segment {len(ids):,} 本")
+            lines.append(shown)
+        else:
+            lines.append("出力後に地形が不足する線路はありません。")
+        lines.append(f"地図の中心 緯度 {self.latitude:.8f}° / 経度 {self.longitude:.8f}°")
         if self.conflicts:
             lines.append(f"登録とRIFFが一致しない必要タイル {len(self.conflicts):,} 枚\n{self.conflicts[0]}")
         return "\n".join(lines)
@@ -108,7 +112,7 @@ def _tiles_around_nodes(nodes, radius, dimension, progress):
     return needed
 
 
-def plan_terrain(terrain, projected, node_radius, progress, *, existing_mod):
+def plan_terrain(terrain, projected, node_radius, progress, *, existing_mod, add_tiles=True):
     projection, lines = projected.prepared
     latitude, longitude = terrain.latitude, terrain.longitude
     dimension = terrain.dimension
@@ -127,30 +131,63 @@ def plan_terrain(terrain, projected, node_radius, progress, *, existing_mod):
             conflicts.append(f"{index} は登録済みですが、有効なRIFFファイルがありません。 {path}")
         elif existing_mod and os.path.lexists(path):
             conflicts.append(f"{index} のRIFFは存在しますが、Terrain.jsonに未登録です。 {path}")
-    coverage = tile_mask(existing, dimension, progress)
-    planned_coverage = tile_mask(existing | needed, dimension, progress) if needed - existing else coverage
+    planned_coverage = tile_mask(existing | needed if add_tiles else existing, dimension, progress)
     total = 0.0
-    covered = 0.0
     planned = 0.0
-    uncovered_segment = None
+    uncovered = {}
     for line in lines:
         progress.check()
         length = line.geometry.length()
         total += length
-        present = 0.0
-        if coverage is not None:
-            present = sum(part.length() for part in coverage.clip(line.geometry, line.label))
-        covered += present
-        after = present if planned_coverage is coverage else sum(
-            part.length() for part in planned_coverage.clip(line.geometry, line.label)
+        gaps = (
+            list(_line_geometries(planned_coverage.outside(line.geometry, line.label)))
+            if planned_coverage else [line.geometry]
         )
-        planned += after
-        if uncovered_segment is None and length - after > 1e-6:
-            uncovered_segment = line.label
+        gap_length = sum(part.length() for part in gaps)
+        planned += max(0.0, length - gap_length)
+        if gap_length > 1e-6:
+            uncovered[line.label] = gaps
     return TerrainPlan(
-        projection, latitude, longitude, dimension, node_radius, needed, existing,
-        total, min(covered, total), min(planned, total), uncovered_segment, conflicts,
+        projection, latitude, longitude, dimension, node_radius, needed, existing, add_tiles,
+        total, min(planned, total), uncovered, conflicts,
     )
+
+
+def clear_plan_layers(project):
+    ids = [layer.id() for layer in project.mapLayers().values() if layer.customProperty(PLAN_PROPERTY, False)]
+    if ids:
+        project.removeMapLayers(ids)
+
+
+def _gap_layer(plan, progress):
+    layer = QgsVectorLayer("LineString", GAPS_NAME, "memory")
+    layer.setCrs(plan.projection.to_local.destinationCrs())
+    layer.setCustomProperty(PLAN_PROPERTY, True)
+    layer.setReadOnly(True)
+    provider = layer.dataProvider()
+    provider.addAttributes([QgsField("segment_id", QVariant.String)])
+    layer.updateFields()
+    for identifier, parts in plan.uncovered.items():
+        progress.check()
+        batch = []
+        for part in parts:
+            feature = QgsFeature(layer.fields())
+            feature.setGeometry(part)
+            feature.setAttributes([identifier])
+            batch.append(feature)
+        result = provider.addFeatures(batch)
+        if not (result[0] if isinstance(result, tuple) else result):
+            raise ExportError("地形が不足する線路を地図に描画できません。")
+    layer.setDisplayExpression('"segment_id"')
+    labels = QgsPalLayerSettings()
+    labels.fieldName = "segment_id"
+    layer.setLabeling(QgsVectorLayerSimpleLabeling(labels))
+    layer.setLabelsEnabled(True)
+    layer.setRenderer(QgsSingleSymbolRenderer(QgsLineSymbol.createSimple({
+        "line_color": "183,24,79,255", "line_width": "0.95",
+    })))
+    layer.updateExtents()
+    return layer
 
 
 def show_plan(plan, progress):
@@ -179,7 +216,7 @@ def show_plan(plan, progress):
         feature.setGeometry(footprint)
         required = index in plan.needed
         existing = index in plan.existing
-        status = ("present" if existing else "missing") if required else "outside"
+        status = ("present" if existing else "missing" if plan.add_tiles else "unavailable") if required else "outside"
         feature.setAttributes([*index, required, existing, center_point.y(), center_point.x(), status])
         batch.append(feature)
         if len(batch) >= 512 or number == len(indices):
@@ -191,7 +228,8 @@ def show_plan(plan, progress):
     categories = []
     for state, color, label in (
         ("present", "76,160,90,110", "必要・生成済み"),
-        ("missing", "239,148,48,145", "必要・未生成"),
+        ("missing", "239,148,48,145", "追加予定"),
+        ("unavailable", "214,95,115,125", "不足・追加なし"),
         ("outside", "147,149,151,90", "生成済み・計画対象外"),
     ):
         symbol = QgsFillSymbol.createSimple({"color": color, "outline_width": "0.18"})
@@ -199,7 +237,8 @@ def show_plan(plan, progress):
     layer.setRenderer(QgsCategorizedSymbolRenderer("status", categories))
     layer.updateExtents()
     progress.check(force=True)
-    for old in project.mapLayersByName(PLAN_NAME):
-        if old.customProperty(PLAN_PROPERTY, False):
-            project.removeMapLayer(old.id())
+    gaps = _gap_layer(plan, progress) if plan.uncovered else None
+    clear_plan_layers(project)
     project.addMapLayer(layer)
+    if gaps is not None:
+        project.addMapLayer(gaps)

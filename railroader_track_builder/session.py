@@ -15,15 +15,13 @@ ROLE = f"{PLUGIN_ID}/role"
 JUNCTIONS = f"{PLUGIN_ID}_junction_nodes"
 
 
-def loaded_layers(project, path):
-    result = {}
+def layers_from_package(project, path):
+    registry = QgsProviderRegistry.instance()
     for layer in project.mapLayers().values():
-        role = layer.customProperty(ROLE, "")
-        if role in (NODES, SEGMENTS) and isinstance(layer, QgsVectorLayer) and layer.isValid():
-            filename = QgsProviderRegistry.instance().decodeUri("ogr", layer.source()).get("path")
-            if filename and Path(filename).resolve() == path:
-                result[role] = layer
-    return result
+        if isinstance(layer, QgsVectorLayer) and layer.isValid() and layer.providerType() == "ogr":
+            filename = registry.decodeUri("ogr", layer.source()).get("path")
+            if filename and filename.lower().endswith(".gpkg") and Path(filename).resolve() == path:
+                yield layer
 
 
 def node_style(layer):
@@ -48,7 +46,13 @@ class Session:
         self.canvas = iface.mapCanvas()
         self.project = QgsProject.instance()
         self.package = package
-        layers = loaded_layers(self.project, package.path)
+        layers = {}
+        for layer in layers_from_package(self.project, package.path):
+            if layer.isEditable():
+                raise EditorError("編集中のレイヤーを保存してから開き直してください。")
+            role = layer.customProperty(ROLE, "")
+            if role in (NODES, SEGMENTS):
+                layers[role] = layer
         new = {}
         for role, title in ((NODES, "Node"), (SEGMENTS, "Segment")):
             layer = layers.get(role)
@@ -57,8 +61,6 @@ class Session:
                 if not layer.isValid() or not layer.crs().isValid():
                     raise EditorError(f"{title} レイヤーを読み込めません。")
                 new[role] = layers[role] = layer
-            if layer.isEditable():
-                raise EditorError("編集中のレイヤーを保存してから開き直してください。")
             layer.setCustomProperty(ROLE, role)
             layer.setReadOnly(True)
         self.nodes, self.segments = layers[NODES], layers[SEGMENTS]
@@ -110,10 +112,18 @@ class Session:
                 ids |= set(layer.selectedFeatureIds())
             layer.selectByIds(list(ids))
 
-    def zoom_to_track(self):
-        if not self.package.graph.nodes:
+    def zoom_to_track(self, identifiers=None):
+        nodes = self.package.graph.nodes
+        if not nodes:
             return
-        bounds = QgsRectangle(self.nodes.extent())
+        if identifiers is None:
+            bounds = QgsRectangle(self.nodes.extent())
+        else:
+            points = [nodes[key].point for key in identifiers]
+            if not points:
+                return
+            xs, ys = zip(*points)
+            bounds = QgsRectangle(min(xs), min(ys), max(xs), max(ys))
         bounds.grow(max(10, 0.05 * max(bounds.width(), bounds.height())))
         transform = QgsCoordinateTransform(self.nodes.crs(), self.canvas.mapSettings().destinationCrs(), self.project)
         try:

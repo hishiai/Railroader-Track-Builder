@@ -14,10 +14,10 @@ INSTRUCTIONS = {
     "route_select": "経路の始点Nodeをクリックしてください。",
     "lay": "線路の点を順にクリックし、右クリックかEnterで確定します。",
     "branch": "既存のNodeまたはSegmentから始め、右クリックかEnterで確定します。",
-    "connect": "接続する既存Nodeを2つクリックします。",
+    "connect": "線路を追加する両端のNodeを順にクリックします。",
     "add_node": "空いている位置をクリックしてNodeを追加します。",
     "move": "Nodeをドラッグするか、Nodeと移動先を順にクリックします。",
-    "split": "分割するSegment上の位置をクリックします。",
+    "split": "分割する線路区間上の位置をクリックします。",
 }
 SELECTION_MODES = ("select", "rectangle_select", "route_select")
 

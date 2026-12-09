@@ -169,8 +169,10 @@ class Package:
                 result = dataset.Close()
             if result != gdal.CE_None:
                 raise EditorError("GeoPackageの作成を完了できませんでした。")
-            # On Windows rename fails if another process has created the destination.
-            os.rename(staged, path)
+            if os.name == "nt":
+                os.rename(staged, path)
+            else:
+                os.link(staged, path)
         return package
 
     @classmethod
@@ -244,14 +246,22 @@ class Package:
             "next_segment": graph.next_segment, "revision": revision,
         })
 
+    def check_metadata(self, row):
+        if (
+            row["revision"], row["origin_latitude"], row["origin_longitude"],
+            row["next_node"], row["next_segment"],
+        ) != (
+            self.revision, self.latitude, self.longitude, self.graph.next_node, self.graph.next_segment,
+        ):
+            raise EditorError("別の編集が保存されています。GeoPackageを開き直してください。")
+
     def confirm_saved(self):
         dataset = gdal.OpenEx(str(self.path), gdal.OF_VECTOR | gdal.OF_READONLY, ["GPKG"])
         if dataset is None:
             raise EditorError(f"保存済みのGeoPackageを開けません。\n{self.path}")
         try:
             _, row = self.read_metadata(dataset)
-            if row["revision"] != self.revision:
-                raise EditorError("別の編集が保存されています。GeoPackageを開き直してください。")
+            self.check_metadata(row)
         finally:
             dataset.Close()
 
@@ -266,8 +276,7 @@ class Package:
         try:
             with transaction(dataset):
                 metadata, row = self.read_metadata(dataset)
-                if row["revision"] != self.revision:
-                    raise EditorError("別の編集が保存されています。GeoPackageを開き直してください。")
+                self.check_metadata(row)
                 self.write_edit(dataset, target, edit)
                 write_feature(metadata, self.metadata_row(metadata, target, revision), exists=True)
         finally:

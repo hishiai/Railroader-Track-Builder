@@ -59,6 +59,21 @@ def foot(point, start, end):
     return offset, (start[0] + offset * dx, start[1] + offset * dy)
 
 
+def count_coincident_segments(existing, incoming, progress):
+    def key(ends):
+        return tuple(sorted(tuple(round(value, 3) for value in point) for point in ends))
+
+    positions = set()
+    for ends in existing:
+        progress.check()
+        positions.add(key(ends))
+    duplicates = 0
+    for ends in incoming:
+        progress.check()
+        duplicates += key(ends) in positions
+    return duplicates
+
+
 class Graph:
     def __init__(self, nodes=None, segments=None, next_node=1, next_segment=1):
         self.nodes = dict(nodes or {})

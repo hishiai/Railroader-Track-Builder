@@ -4,7 +4,7 @@ Railroader Track Builder のソフトウェアには GPL-2.0-or-later が適用�
 
 ## 国土数値情報 鉄道データ（N02）
 
-国土交通省の鉄道データを入手し、QGIS のラインレイヤーとして読み込みます。Builder は N02 形式の入力を認識すると、基本出典とデータを加工した旨を `DataAttribution.txt` に記録します。使用した年度のデータページで利用条件と出典表記を確認し、年度、該当ページの URL、必要な表記を Builder の［出典の補足］に入力してください。公開時は生成された表記を確認します。 [鉄道データの案内（2025年度の例）](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html) · [国土数値情報の利用条件 FAQ](https://nlftp.mlit.go.jp/ksj/other/faq.html)
+国土交通省の鉄道区間データを QGIS のラインレイヤーとして読み込みます。Builder は `DataAttribution.txt` に基本出典と加工した旨を記録し、使用年度とデータページの URL を特定できた場合は併記します。取り込み画面に補足が必要と表示されたら、使ったデータの年度（西暦の「○○年度」）、該当ページの URL、必要な表記を［出典の補足］に入力してください。既存 GeoPackage などで出典が不足している場合は、出力結果の案内に従い、公開前に `DataAttribution.txt` を補足します。 [国土交通省の整備データ一覧](https://nlftp.mlit.go.jp/ksj/gml/gml_datalist.html) · [国土数値情報の利用条件 FAQ](https://nlftp.mlit.go.jp/ksj/other/faq.html)
 
 ## Mapterhorn Terrarium DEM
 

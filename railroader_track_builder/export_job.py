@@ -13,13 +13,14 @@ from .exporter.graph_input import new_map_origin, project_graph
 from .exporter.junctions import CSV_NAME, graph_junctions, write_junction_csv
 from .exporter.line_processing import require_track_coverage
 from .exporter.project import (
-    ModInfo, empty_map, mod_root, mod_work_folder, new_mod_target, require_existing_mod,
-    stage_attribution, stage_legacy_csv, stage_sources,
+    ModInfo, complete_n02_source, empty_map, mod_root, mod_work_folder, n02_source_details,
+    new_mod_target, require_existing_mod, stage_attribution, stage_legacy_csv, stage_sources,
 )
 from .exporter.terrain import ExportCancelled, ExportError, Terrain, read_json
 from .exporter.terrain_plan import plan_terrain, show_plan
 from .exporter.terrain_tiles import WorkerProgress
 from .exporter.track_map import TrackMap
+from .graph import count_coincident_segments
 from .import_lines import local_crs
 from .presets import GENERATION, Preset
 
@@ -31,6 +32,7 @@ class ExportRequest:
     action: str
     track_mode: str
     info: ModInfo | None = None
+    plan_adds_terrain: bool = True
 
 
 def new_terrain(directory, graph, crs, progress):
@@ -43,7 +45,7 @@ def new_terrain(directory, graph, crs, progress):
     })
 
 
-def run_export(package, request, report_plan, progress):
+def run_export(package, request, report_plan, progress, *, confirm_append):
     graph = package.graph
     if not graph.segments:
         raise ExportError("取り込みまたは編集でSegmentを作成してください。")
@@ -53,27 +55,32 @@ def run_export(package, request, report_plan, progress):
     action = request.action
     if new and action == "track":
         raise ExportError("新規MODは「地形のみ」または「地形・線路一括」で作成してください。")
+    projection_start = 5 if new else 0
+    if action == "plan":
+        if new:
+            terrain = new_terrain(Path("."), graph, crs, progress.span(0, projection_start))
+        else:
+            mod = mod_root(request.folder)
+            require_existing_mod(mod)
+            terrain = Terrain(mod / "Terrain")
+        projected = project_graph(graph, source_origin, crs, terrain, progress.span(projection_start, 20))
+        plan = plan_terrain(
+            terrain, projected, GENERATION.node_tile_radius, progress.span(20, 85), existing_mod=not new,
+            add_tiles=request.plan_adds_terrain,
+        )
+        progress.phase("地形計画をキャンバスに表示しています…", 85, 100)
+        show_plan(plan, progress)
+        report_plan(plan)
+        target = "新規MODの計画" if new else str(mod)
+        return f"地形計画を表示しました。\n{target}"
+
     mod = mod_root(request.folder)
     root_state = new_mod_target(mod) if new else None
     if not new:
         require_existing_mod(mod)
     manifest_path = mod / "Terrain" / "Terrain.json"
-    projection_start = 5 if new else 0
-    if action == "plan":
-        terrain = (
-            new_terrain(manifest_path.parent, graph, crs, progress.span(0, projection_start)) if new
-            else Terrain(manifest_path.parent)
-        )
-        projected = project_graph(graph, source_origin, crs, terrain, progress.span(projection_start, 20))
-        plan = plan_terrain(
-            terrain, projected, GENERATION.node_tile_radius, progress.span(20, 85), existing_mod=not new,
-        )
-        progress.phase("地形計画をキャンバスに表示しています…", 85, 100)
-        show_plan(plan, progress)
-        report_plan(plan)
-        return "地形計画を表示しました。"
-
     manifest_state = file_state(manifest_path)
+    package_state = file_state(package.path)
     source_states = {}
     writes_track = action in ("track", "combined")
     creates_terrain = action in ("terrain", "combined")
@@ -95,6 +102,9 @@ def run_export(package, request, report_plan, progress):
     management = mod_work_folder(mod, identifier)
 
     def guard():
+        if file_state(package.path) != package_state:
+            raise ExportError("処理中に編集用GeoPackageが変更されました。開き直してから出力してください。")
+        package.confirm_saved()
         if new:
             if new_mod_target(mod) != root_state:
                 raise ExportError("処理中に新規MODの出力先が変更されたため、出力を中止しました。")
@@ -121,6 +131,16 @@ def run_export(package, request, report_plan, progress):
     projected = project_graph(
         graph, source_origin, crs, terrain, progress.span(projection_start, 15 if creates_terrain else 70),
     )
+    if writes_track and request.track_mode == "append":
+        progress.set_label("既存MODの線路と重なる区間を確認しています…")
+        points = projected.nodes
+        duplicates = count_coincident_segments(
+            track.horizontal_segments(progress),
+            ((points[segment.a].point, points[segment.b].point) for segment in projected.segments.values()),
+            progress,
+        )
+        if duplicates:
+            progress.confirm(lambda: confirm_append(mod, duplicates))
     plan = None
     missing = set()
     if creates_terrain:
@@ -202,20 +222,24 @@ def run_export(package, request, report_plan, progress):
         if source_output is not None:
             outputs.append(source_output)
         exported_segments = tuple(projected.segments.values()) if writes_track else ()
-        line_credits = sorted({segment.source for segment in exported_segments if segment.source})
+        n02_sources = {segment.source for segment in exported_segments if segment.n02}
+        n02_credits = {complete_n02_source(credit) for credit in n02_sources}
+        other_credits = {segment.source for segment in exported_segments if not segment.n02 and segment.source}
+        line_credits = sorted(other_credits | (n02_credits - {""}))
         attribution = stage_attribution(
-            output_mod, files, provenance_history, any(segment.n02 for segment in exported_segments),
+            output_mod, files, provenance_history, bool(n02_credits),
             line_credits, progress,
         )
         if attribution is not None:
             outputs.append(attribution)
+        if any(not all(n02_source_details(credit)) for credit in n02_credits):
+            result.append("使用年度またはURLを特定できないN02の線路があります。公開前にDataAttribution.txtに補足してください。")
         if outputs or publish:
             progress.phase("バックアップとファイルの配置を行っています…", 97, 100)
             backup = commit_outputs(outputs, progress, parent, management / "Backups", guard, new_pack=publish)
 
     if plan is not None:
         plan.existing.update(plan.needed)
-        plan.existing_length = plan.planned_length
         report_plan(plan)
         result.insert(1, f"地形タイルを {len(missing):,} 枚追加しました。")
     if management.is_dir():
