@@ -8,7 +8,7 @@ QGIS で鉄道のラインを取り込み、線路と地形を含む Railroader 
 
 対象環境は Windows 11、QGIS 3.44.16 Solothurn LTR、Railroader 0.6.3 です。
 
-1. GitHub のリリースから `railroader_track_builder-1.0.0.zip` をダウンロードします。 [リリース一覧](https://github.com/hishiai/Railroader-Track-Builder/releases)
+1. `railroader_track_builder-1.0.1.zip` をダウンロードします。 [QGIS 用 ZIP](https://github.com/hishiai/Railroader-Track-Builder/blob/main/railroader_track_builder-1.0.1.zip) · [リリース一覧](https://github.com/hishiai/Railroader-Track-Builder/releases)
 2. QGIS の［プラグイン → プラグインの管理とインストール → ZIPからインストール］で ZIP を指定します。旧版からの更新も同じ手順です。
 3. プラグインを有効にし、［Railroader Track Builder］またはツールバーのアイコンからパネルを開きます。
 
@@ -23,9 +23,9 @@ QGIS で鉄道のラインを取り込み、線路と地形を含む Railroader 
    - **GML（`.xml`）** は、QGIS で鉄道区間をラインレイヤーとして開ける場合に使えます。読み込めない場合は同梱のシェープファイルか GeoJSON を使います。
 
 2. **［線形を取り込む］** を押し、編集用 GeoPackage の保存先を指定します。［現在の表示範囲］は、このボタンを押した時点の地図範囲を使います。［指定矩形］は地図に表示される枠が対象です。
-3. ［マップ出力］でマップ名、MOD識別子（例 `example/my-map`）、MODバージョンを入力し、空または未作成の［MOD出力先フォルダ］を指定します。**［実地形］か［平面地形］** を選び、**［MODを生成］** を押します。標準設定では地形と線路をまとめて生成します。
+3. ［マップ出力］でマップ名、MOD識別子（例 `example/my-map`）、MODバージョンを入力し、［出力先の親フォルダー］を選びます。**［実地形］か［平面地形］** を選んで **［MODを生成］** を押すと、指定した場所に識別子から付けた名前のフォルダー（例 `mod-example_my-map`）が作られます。標準設定では地形と線路をまとめて生成します。
 
-生成した MOD フォルダーを `Documents\Railroader\ModDev` の直下にコピーすると、Railroader のゲーム内マップエディタでそのマップを編集できます。 [Railroader のマップ MOD ガイド](https://docs.railroadergame.com/modding/map-modding/)
+`Documents\Railroader\ModDev` を親フォルダーに選ぶと、生成したマップを Railroader のゲーム内マップエディタで編集できます。別の場所に生成した場合は、生成された MOD フォルダーを `ModDev` の直下にコピーします。 [Railroader のマップ MOD ガイド](https://docs.railroadergame.com/modding/map-modding/)
 
 ### 必要に応じて使う操作
 
@@ -38,7 +38,7 @@ QGIS で鉄道のラインを取り込み、線路と地形を含む Railroader 
 - ［開く…］で Builder の GeoPackage を指定すると編集を再開できます。手描きから始める場合は［新規GeoPackage…］を使います。確定した編集は自動保存され、ファイル名と保存状態が表示されます。
 - ［線路を描く］で点をクリックし、Enter または右クリックで確定します。ボタンのメニューで［既存線路から分岐を描く］を選べます。既存の Node を直接結ぶには［2点間に線路を追加］を使います。
 - ［選択］にはクリック、矩形範囲、経路区間の3つがあります。Shift で追加、Ctrl で反転、Esc で解除します。選んだ線路は Delete キーか［削除］で削除できます。
-- 既存 MOD を更新するには、対象フォルダーを指定し、［詳細設定］で［既存MODを更新］を選びます。線路を出力する場合は［既存線路の扱い］で追記か全置換を指定します。追記は既存線路と接続しない独立した線路を追加します。全置換では対象と置換内容を確認します。
+- 既存 MOD を更新するには、［詳細設定］で［既存MODを更新］を選び、［更新するMODフォルダー］で `Info.json` がある対象フォルダーを指定します。線路を出力する場合は［既存線路の扱い］で追記か全置換を指定します。追記は既存線路と接続しない独立した線路を追加します。全置換では対象と置換内容を確認します。
 - ［詳細設定］には作者・説明・ライセンスの任意欄と個別の出力モードがあります。［線路のみ］では、［線路の標高］で既存地形からの計算か、標高未指定の Node への一定値を選べます。
 
 ## 制限

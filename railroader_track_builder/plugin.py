@@ -18,7 +18,7 @@ from . import PLUGIN_ID, PLUGIN_NAME, VERSION
 from .export_job import ExportRequest, run_export
 from .exporter.file_output import file_state
 from .exporter.line_processing import ExportOptions, import_fields, route_candidates
-from .exporter.project import ModInfo, mod_root, require_existing_mod
+from .exporter.project import ModInfo, mod_folder_name, mod_root, require_existing_mod
 from .exporter.terrain import ExportCancelled, ExportError
 from .exporter.terrain_plan import PLAN_PROPERTY, clear_plan_layers
 from .graph import EditorError, Graph, count_coincident_segments
@@ -151,6 +151,7 @@ class BuilderPanel(QDockWidget):
         self.preview_extent = None
         self.preview_summary = ""
         self.last_imported_segments = set()
+        self.output_folders = {"new": "", "existing": ""}
         self.import_generation = 0
         self.plan_generation = 0
         self.source_layer_id = None
@@ -184,6 +185,7 @@ class BuilderPanel(QDockWidget):
         self.track_update.currentIndexChanged.connect(self.update_output_controls)
         self.preset.currentIndexChanged.connect(self.update_output_controls)
         self.height.currentIndexChanged.connect(self.update_output_controls)
+        self.mod_fields["identifier"].textChanged.connect(self.update_output_controls)
         self.folder.textChanged.connect(self.output_folder_changed)
         self.visibilityChanged.connect(self.visibility_changed)
         self.project.cleared.connect(self.reset_project)
@@ -349,13 +351,14 @@ class BuilderPanel(QDockWidget):
         form.addRow(self.new_mod_fields)
 
         self.folder = QLineEdit(group)
-        self.folder.setPlaceholderText("Info.json、Data、Terrainを配置するフォルダ")
+        self.folder_label = label(group)
+        self.folder_label.setBuddy(self.folder)
         browse = QPushButton("参照…", group)
         browse.clicked.connect(lambda: self.perform(self.browse_output, self.output_status))
         folder_row = QHBoxLayout()
         folder_row.addWidget(self.folder, 1)
         folder_row.addWidget(browse)
-        form.addRow("MOD出力先フォルダ", folder_row)
+        form.addRow(self.folder_label, folder_row)
         self.preset = combo(group, [(entry.title, key) for key, entry in PRESETS.items()])
         self.preset.setCurrentIndex(self.preset.findData(DEFAULT_PRESET))
         self.preset_label = label(group, "地形の種類")
@@ -1039,7 +1042,13 @@ class BuilderPanel(QDockWidget):
         self.track_update.blockSignals(blocked)
 
     def output_changed(self, *_):
-        new = self.output_mode.currentData() == "new"
+        mode = self.output_mode.currentData()
+        new = mode == "new"
+        self.folder_label.setText("出力先の親フォルダー" if new else "更新するMODフォルダー")
+        self.folder.setPlaceholderText("この中にMODフォルダーを作成" if new else "Info.jsonがあるフォルダー")
+        folder_blocked = self.folder.blockSignals(True)
+        self.folder.setText(self.output_folders[mode])
+        self.folder.blockSignals(folder_blocked)
         current = self.action.currentData()
         blocked = self.action.blockSignals(True)
         self.action.clear()
@@ -1051,7 +1060,8 @@ class BuilderPanel(QDockWidget):
         self.reset_track_update()
         self.update_output_controls()
 
-    def output_folder_changed(self, *_):
+    def output_folder_changed(self, folder):
+        self.output_folders[self.output_mode.currentData()] = folder
         self.reset_track_update()
         self.update_output_controls()
 
@@ -1088,7 +1098,14 @@ class BuilderPanel(QDockWidget):
             else:
                 details = "\n既存のNode・Segmentを今回の線路に置き換えます。"
         folder = self.folder.text().strip()
-        self.output_context.setText(f"{operation} / {modes.get(action, '地形・線路一括')}\n出力先 {folder or '未指定'}" + details)
+        destination = f"出力先 {folder or '未指定'}"
+        if folder and new:
+            try:
+                name = mod_folder_name(self.mod_fields["identifier"].text().strip())
+                destination = f"作成先 {Path(folder) / name}"
+            except ExportError:
+                destination = "作成先は有効なMOD識別子を入力すると表示されます。"
+        self.output_context.setText(f"{operation} / {modes.get(action, '地形・線路一括')}\n{destination}" + details)
         self.update_output_buttons()
         self.clear_plan()
 
@@ -1102,10 +1119,11 @@ class BuilderPanel(QDockWidget):
 
     def browse_output(self):
         settings = QgsSettings()
-        key = f"{PLUGIN_ID}/mod_output_folder"
+        setting = "mod_output_parent" if self.output_mode.currentData() == "new" else "mod_output_folder"
+        key = f"{PLUGIN_ID}/{setting}"
         current = self.folder.text().strip() or settings.value(key, "", type=str)
         folder = QFileDialog.getExistingDirectory(
-            self, "MOD出力先フォルダを選択", current,
+            self, f"{self.folder_label.text()}を選択", current,
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontUseNativeDialog,
         )
         if folder:
@@ -1121,11 +1139,11 @@ class BuilderPanel(QDockWidget):
         folder = self.folder.text().strip()
         info = None
         if action != "plan":
-            folder = str(mod_root(folder))
             if new:
                 if action in ("combined", "terrain"):
                     info = ModInfo(**{key: field.text().strip() for key, field in self.mod_fields.items()})
             else:
+                folder = str(mod_root(folder))
                 require_existing_mod(Path(folder))
                 if action != "terrain":
                     track_mode = self.track_update.currentData()

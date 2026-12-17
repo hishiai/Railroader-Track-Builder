@@ -13,7 +13,8 @@ from .exporter.graph_input import new_map_origin, project_graph
 from .exporter.junctions import CSV_NAME, graph_junctions, write_junction_csv
 from .exporter.line_processing import require_track_coverage
 from .exporter.project import (
-    ModInfo, empty_map, mod_root, mod_work_folder, new_mod_target, require_existing_mod, stage_legacy_csv,
+    ModInfo, empty_map, mod_root, mod_work_folder, new_mod_root, require_existing_mod,
+    require_new_mod_target, stage_legacy_csv,
 )
 from .exporter.terrain import ExportCancelled, ExportError, Terrain, read_json
 from .exporter.terrain_plan import plan_terrain, show_plan
@@ -73,9 +74,14 @@ def run_export(package, request, report_plan, progress, *, confirm_append):
         target = "新規MODの計画" if new else str(mod)
         return f"地形計画を表示しました。\n{target}"
 
-    mod = mod_root(request.folder)
-    root_state = new_mod_target(mod) if new else None
-    if not new:
+    if new:
+        info = request.info
+        if info is None:
+            raise ExportError("新規MODのマップ名、識別子、バージョンを入力してください。")
+        mod = new_mod_root(request.folder, info.identifier)
+        require_new_mod_target(mod)
+    else:
+        mod = mod_root(request.folder)
         require_existing_mod(mod)
     manifest_path = mod / "Terrain" / "Terrain.json"
     manifest_state = file_state(manifest_path)
@@ -84,9 +90,6 @@ def run_export(package, request, report_plan, progress, *, confirm_append):
     writes_track = action in ("track", "combined")
     creates_terrain = action in ("terrain", "combined")
     if new:
-        info = request.info
-        if info is None:
-            raise ExportError("新規MODのマップ名、識別子、バージョンを入力してください。")
         identifier = info.identifier
         terrain = new_terrain(manifest_path.parent, graph, crs, progress.span(0, projection_start))
     else:
@@ -105,8 +108,7 @@ def run_export(package, request, report_plan, progress, *, confirm_append):
             raise ExportError("処理中に編集用GeoPackageが変更されました。開き直してから出力してください。")
         package.confirm_saved()
         if new:
-            if new_mod_target(mod) != root_state:
-                raise ExportError("処理中に新規MODの出力先が変更されたため、出力を中止しました。")
+            require_new_mod_target(mod)
         else:
             require_existing_mod(mod)
             if any(file_state(path) != state for path, state in source_states.items()):
@@ -173,7 +175,7 @@ def run_export(package, request, report_plan, progress, *, confirm_append):
             (output_mod / "Terrain").mkdir()
             terrain.directory = output_mod / "Terrain"
             info.write(output_mod, progress)
-            publish = output_mod, mod, root_state is not None
+            publish = output_mod, mod
 
         outputs = []
         if missing:

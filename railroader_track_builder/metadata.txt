@@ -2,7 +2,7 @@
 name=Railroader Track Builder
 description=QGISで鉄道線形を取り込み、線路と地形を含むRailroader用マップMODを作成します。
 about=国土数値情報N02やラインレイヤーの取り込み、NodeとSegmentの基本編集、実地形・平面地形の生成を1つのパネルから操作できます。
-version=1.0.0
+version=1.0.1
 qgisMinimumVersion=3.44
 qgisMaximumVersion=3.99
 author=Railroader Track Builder

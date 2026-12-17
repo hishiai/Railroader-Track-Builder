@@ -47,21 +47,8 @@ def _publish(source, target):
         os.link(source, target, follow_symlinks=False)
 
 
-def _publish_directory(source, target, replace_empty):
+def _publish_directory(source, target):
     if os.name == "nt":
-        if not replace_empty:
-            source.rename(target)
-            return
-        # Windows directory rename requires an absent destination. rmdir refuses
-        # the replacement if a file has appeared in the selected folder.
-        target.rmdir()
-        try:
-            source.rename(target)
-        except OSError:
-            target.mkdir(exist_ok=True)
-            raise
-        return
-    if replace_empty:
         source.rename(target)
         return
     target.mkdir()
@@ -138,9 +125,9 @@ def commit_outputs(outputs, progress, mod_parent, backups, guard, new_pack=None)
                 _publish(output.staged, target)
                 changes[-1] = target, backup, state
         if new_pack is not None:
-            staged, target, replace_empty = new_pack
+            staged, target = new_pack
             guard()
-            _publish_directory(staged, direct_path(target), replace_empty)
+            _publish_directory(staged, direct_path(target))
     except (OSError, ExportError) as error:
         failed = []
         for target, backup, published in reversed(changes):

@@ -13,15 +13,36 @@ _PACK_ID = re.compile(r"([a-z0-9-]+(?:\.[a-z0-9-]+)*)/([a-z0-9-]+(?:\.[a-z0-9-]+
 _VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]?)\.(?:0|[1-9][0-9]?)[a-z]?")
 
 
-def mod_root(folder):
+def _output_folder(folder):
     if not folder:
         raise ExportError("MOD出力先フォルダを指定してください。")
-    root = direct_path(Path(os.path.abspath(Path(folder).expanduser())))
+    path = direct_path(Path(os.path.abspath(Path(folder).expanduser())))
+    if path.exists() and not path.is_dir():
+        raise ExportError(f"MOD出力先をフォルダーとして開けません。\n{path}")
+    return path
+
+
+def mod_root(folder):
+    root = _output_folder(folder)
     if root == root.parent or root.name.casefold() == "exporter":
         raise ExportError("親フォルダーに制作作業用のExporterを配置できるMODフォルダーを指定してください。")
-    if root.exists() and not root.is_dir():
-        raise ExportError(f"MOD出力先をフォルダーとして開けません。\n{root}")
     return root
+
+
+def mod_folder_name(identifier):
+    match = _PACK_ID.fullmatch(identifier)
+    domain = match[1] if match else ""
+    if not match or domain in {"rr", "core", "builtin"} or domain.startswith("steam-"):
+        raise ExportError("MOD識別子は予約ドメインを避け、半角小文字・数字・ハイフン・ドットの domain/name 形式で指定してください。")
+    name = f"mod-{domain}_{match[2]}"
+    if len(name) > 100:
+        digest = sha256(identifier.encode("ascii")).hexdigest()[:12]
+        return f"{name[:87]}-{digest}"
+    return name
+
+
+def new_mod_root(folder, identifier):
+    return direct_path(_output_folder(folder) / mod_folder_name(identifier))
 
 
 def require_existing_mod(mod):
@@ -31,14 +52,12 @@ def require_existing_mod(mod):
             raise ExportError(f"指定したMOD出力先に更新対象のマップMODがありません。必要なファイル: {path}")
 
 
-def new_mod_target(mod):
-    state = file_state(direct_path(mod))
-    if state is not None and (not mod.is_dir() or next(mod.iterdir(), None) is not None):
+def require_new_mod_target(mod):
+    if file_state(direct_path(mod)) is not None:
         raise ExportError(
-            f"新規MODの出力先には未作成か空のフォルダーを指定してください。\n{mod}\n"
-            "このフォルダーの既存MODを更新する場合は、出力方式を切り替えてください。"
+            f"同名の項目があるため、新規MODフォルダーを作成できません。\n{mod}\n"
+            "既存MODを更新する場合は、［既存MODを更新］でそのMODのフォルダーを指定してください。"
         )
-    return state
 
 
 def mod_work_folder(mod, identifier):
@@ -59,10 +78,7 @@ class ModInfo:
     license: str
 
     def __post_init__(self):
-        match = _PACK_ID.fullmatch(self.identifier)
-        domain = match[1] if match else ""
-        if not match or domain in {"rr", "core", "builtin"} or domain.startswith("steam-"):
-            raise ExportError("MOD識別子は予約ドメインを避け、半角小文字・数字・ハイフン・ドットの domain/name 形式で指定してください。")
+        mod_folder_name(self.identifier)
         if not _VERSION.fullmatch(self.version):
             raise ExportError("MODバージョンを major.minor.patch 形式で指定してください。minorとpatchは0～99で、末尾に小文字1字を追加できます。")
         if not self.name:
