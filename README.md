@@ -8,7 +8,7 @@ QGIS で鉄道のラインを取り込み、線路と地形を含む Railroader 
 
 対象環境は Windows 11、QGIS 3.44.16 Solothurn LTR、Railroader 0.6.3 です。
 
-1. `railroader_track_builder-1.0.1.zip` をダウンロードします。 [QGIS 用 ZIP](https://github.com/hishiai/Railroader-Track-Builder/blob/main/railroader_track_builder-1.0.1.zip) · [リリース一覧](https://github.com/hishiai/Railroader-Track-Builder/releases)
+1. GitHub のリリースから `railroader_track_builder-1.0.0.zip` をダウンロードします。 [リリース一覧](https://github.com/hishiai/Railroader-Track-Builder/releases)
 2. QGIS の［プラグイン → プラグインの管理とインストール → ZIPからインストール］で ZIP を指定します。旧版からの更新も同じ手順です。
 3. プラグインを有効にし、［Railroader Track Builder］またはツールバーのアイコンからパネルを開きます。
 
