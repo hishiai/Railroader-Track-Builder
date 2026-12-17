@@ -25,7 +25,7 @@ QGIS で鉄道のラインを取り込み、線路と地形を含む Railroader 
 2. **［線形を取り込む］** を押し、編集用 GeoPackage の保存先を指定します。［現在の表示範囲］は、このボタンを押した時点の地図範囲を使います。［指定矩形］は地図に表示される枠が対象です。
 3. ［マップ出力］でマップ名、MOD識別子（例 `example/my-map`）、MODバージョンを入力し、空または未作成の［MOD出力先フォルダ］を指定します。**［実地形］か［平面地形］** を選び、**［MODを生成］** を押します。標準設定では地形と線路をまとめて生成します。
 
-生成した MOD フォルダーを `Documents\Railroader\ModDev` の直下にコピーすると、Railroader で使えます。 [Railroader のマップ MOD ガイド](https://docs.railroadergame.com/modding/map-modding/)
+生成した MOD フォルダーを `Documents\Railroader\ModDev` の直下にコピーすると、Railroader のゲーム内マップエディタでそのマップを編集できます。 [Railroader のマップ MOD ガイド](https://docs.railroadergame.com/modding/map-modding/)
 
 ### 必要に応じて使う操作
 
