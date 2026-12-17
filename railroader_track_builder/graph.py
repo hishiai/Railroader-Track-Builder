@@ -29,14 +29,14 @@ class Segment:
     line_name: str = ""
     operator: str = ""
     note: str = ""
-    n02: bool = False
-    source: str = ""
+    # Preserve values when editing GeoPackages saved with the former attribution fields.
+    legacy_attribution: tuple[int, str] = (0, "")
 
     def other(self, node):
         return self.b if self.a == node else self.a
 
     def attributes(self):
-        return self.flags, self.line_name, self.operator, self.note, self.n02, self.source
+        return self.flags, self.line_name, self.operator, self.note, self.legacy_attribution
 
 
 @dataclass(frozen=True)

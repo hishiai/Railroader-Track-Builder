@@ -48,4 +48,4 @@ QGIS で鉄道のラインを取り込み、線路と地形を含む Railroader 
 
 ## ライセンスと出典
 
-ソフトウェア本体は GPL-2.0-or-later です。N02 の使用年度やデータページの URL を特定できない場合は［出典の補足］に入力してください。MOD を配布する前に、`DataAttribution.txt` の出典と利用条件を確認してください。 [ライセンス本文](LICENSE) · [データの出典と利用条件](DATA_SOURCES.md) · [変更履歴](CHANGELOG.md)
+ソフトウェア本体は GPL-2.0-or-later です。MOD を公開する際は、作者が使用した線路・地形データの出典と利用条件を確認し、Builder の外で出典文書を作成して配布物に添付してください。 [ライセンス本文](LICENSE) · [データの出典と利用条件](DATA_SOURCES.md) · [変更履歴](CHANGELOG.md)

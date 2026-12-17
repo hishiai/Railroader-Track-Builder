@@ -1,5 +1,4 @@
 import struct
-from datetime import datetime
 from threading import Event
 
 from .file_output import Output, write_json
@@ -32,13 +31,8 @@ def riff_bytes(resolution, low, high, height_samples, biome_samples):
     return struct.pack("<4sI", b"RIFF", len(body)) + body
 
 
-def stage_terrain_metadata(terrain, staging, manifest_state, indices, provenance, progress):
+def stage_terrain_manifest(terrain, staging, manifest_state, progress):
     progress.check()
     manifest = staging / "Terrain.json"
     write_json(manifest, terrain.manifest, progress)
-    provenance.update({
-        "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "origin": terrain.manifest["origin"],
-        "tiles": [list(index) for index in indices],
-    })
     return Output(manifest, terrain.directory / manifest.name, backup=True, expected=manifest_state)

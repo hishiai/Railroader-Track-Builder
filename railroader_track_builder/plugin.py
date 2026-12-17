@@ -22,7 +22,7 @@ from .exporter.project import ModInfo, mod_root, require_existing_mod
 from .exporter.terrain import ExportCancelled, ExportError
 from .exporter.terrain_plan import PLAN_PROPERTY, clear_plan_layers
 from .graph import EditorError, Graph, count_coincident_segments
-from .import_lines import append_graph, import_graph, local_crs, source_attribution
+from .import_lines import append_graph, import_graph, local_crs
 from .map_tools import EditTool, INSTRUCTIONS, SELECTION_MODES
 from .node_preview import PREVIEW_PROPERTY, build_node_preview
 from .package import SEGMENT_FIELDS, Package
@@ -177,7 +177,6 @@ class BuilderPanel(QDockWidget):
         self.selection.currentIndexChanged.connect(self.filter_changed)
         self.source_extent.currentIndexChanged.connect(self.extent_changed)
         self.import_target.currentIndexChanged.connect(self.update_import_destination)
-        self.credits.textChanged.connect(self.invalidate_import)
         self.routes.choices.itemSelectionChanged.connect(self.invalidate_import)
         self.companies.choices.itemSelectionChanged.connect(self.invalidate_import)
         self.action.currentIndexChanged.connect(self.update_output_controls)
@@ -238,12 +237,6 @@ class BuilderPanel(QDockWidget):
         form.addRow("取り込み範囲", extent)
         self.extent_status = label(group)
         form.addRow(self.extent_status)
-        self.credits = QLineEdit(group)
-        self.credits.setPlaceholderText("使用年度・データのページURL・利用条件")
-        self.credits.setToolTip("公開用DataAttribution.txtに掲載します。N02の基本出典は自動で記録します。")
-        form.addRow("出典の補足（任意）", self.credits)
-        self.credits_status = label(group)
-        form.addRow(self.credits_status)
         self.import_target = combo(group, (
             ("GeoPackageを選んで保存（新規・上書き）", "file"),
             ("開いているGeoPackageに追記", "append"),
@@ -660,8 +653,6 @@ class BuilderPanel(QDockWidget):
         if problem:
             notes.append(problem)
         self.filter_status.setText("\n".join(notes))
-        _, attribution = source_attribution(layer, self.credits.text().strip()) if self.is_source_layer(layer) else ("", "")
-        self.credits_status.setText(attribution)
         ready = not problem and (self.source_extent.currentData() != "rectangle" or self.rectangle is not None)
         self.import_button.setEnabled(ready)
         self.preview_button.setEnabled(ready)
@@ -686,13 +677,12 @@ class BuilderPanel(QDockWidget):
     def preview_import(self):
         layer = self.source_layer()
         options = self.import_options(layer)
-        credits, _ = source_attribution(layer, self.credits.text().strip())
         generation = self.import_generation
         self.stop_rectangle()
         self.stop_tool()
 
         def work(progress):
-            origin, graph = import_graph(layer, options, None, credits, progress.span(0, 80))
+            origin, graph = import_graph(layer, options, None, progress.span(0, 80))
             preview = build_node_preview(graph, origin, progress.span(80, 100))
             return graph, preview
 
@@ -768,7 +758,6 @@ class BuilderPanel(QDockWidget):
         layer = self.source_layer()
         # Capture the current canvas extent when the user starts the import.
         options = self.import_options(layer)
-        credits, attribution = source_attribution(layer, self.credits.text().strip())
         generation = self.import_generation
         self.stop_rectangle()
         self.stop_tool()
@@ -793,7 +782,7 @@ class BuilderPanel(QDockWidget):
             next_ids = (package.graph.next_node, package.graph.next_segment) if package else (1, 1)
             existing_nodes = package.graph.nodes.values() if destination.append else ()
             origin, imported = import_graph(
-                layer, options, origin, credits, progress.span(0, 80), next_ids=next_ids,
+                layer, options, origin, progress.span(0, 80), next_ids=next_ids,
                 existing_nodes=existing_nodes,
             )
             target = imported
@@ -834,7 +823,6 @@ class BuilderPanel(QDockWidget):
         self.import_status.setText(
             f"Node {len(imported.nodes):,} 個、Segment {len(imported.segments):,} 本を{operation}しました。"
             + ("\n［追加範囲を表示］で既存線路との位置関係を確認できます。" if destination.append else "")
-            + (f"\n{attribution}" if attribution else "")
         )
 
     def show_imported_range(self):

@@ -13,8 +13,7 @@ from .exporter.graph_input import new_map_origin, project_graph
 from .exporter.junctions import CSV_NAME, graph_junctions, write_junction_csv
 from .exporter.line_processing import require_track_coverage
 from .exporter.project import (
-    ModInfo, complete_n02_source, empty_map, mod_root, mod_work_folder, n02_source_details,
-    new_mod_target, require_existing_mod, stage_attribution, stage_legacy_csv, stage_sources,
+    ModInfo, empty_map, mod_root, mod_work_folder, new_mod_target, require_existing_mod, stage_legacy_csv,
 )
 from .exporter.terrain import ExportCancelled, ExportError, Terrain, read_json
 from .exporter.terrain_plan import plan_terrain, show_plan
@@ -177,11 +176,10 @@ def run_export(package, request, report_plan, progress, *, confirm_append):
             publish = output_mod, mod, root_state is not None
 
         outputs = []
-        provenance = None
         if missing:
             tiles = staging / "tiles"
             tiles.mkdir()
-            terrain_outputs, provenance = build_terrain(
+            terrain_outputs = build_terrain(
                 terrain, plan, request.preset, tiles, manifest_state, progress.span(25, 70 if writes_track else 95),
             )
             outputs.extend(terrain_outputs)
@@ -216,24 +214,6 @@ def run_export(package, request, report_plan, progress, *, confirm_append):
             legacy_csv = stage_legacy_csv(mod, management, files)
             if legacy_csv is not None:
                 outputs.append(legacy_csv)
-        source_output, provenance_history = stage_sources(
-            mod, management, identifier, files, provenance, progress, existing=not new,
-        )
-        if source_output is not None:
-            outputs.append(source_output)
-        exported_segments = tuple(projected.segments.values()) if writes_track else ()
-        n02_sources = {segment.source for segment in exported_segments if segment.n02}
-        n02_credits = {complete_n02_source(credit) for credit in n02_sources}
-        other_credits = {segment.source for segment in exported_segments if not segment.n02 and segment.source}
-        line_credits = sorted(other_credits | (n02_credits - {""}))
-        attribution = stage_attribution(
-            output_mod, files, provenance_history, bool(n02_credits),
-            line_credits, progress,
-        )
-        if attribution is not None:
-            outputs.append(attribution)
-        if any(not all(n02_source_details(credit)) for credit in n02_credits):
-            result.append("使用年度またはURLを特定できないN02の線路があります。公開前にDataAttribution.txtに補足してください。")
         if outputs or publish:
             progress.phase("バックアップとファイルの配置を行っています…", 97, 100)
             backup = commit_outputs(outputs, progress, parent, management / "Backups", guard, new_pack=publish)

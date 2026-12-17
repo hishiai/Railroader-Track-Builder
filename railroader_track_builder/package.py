@@ -23,7 +23,6 @@ SEGMENT_FIELDS = (
     ("segment_id", ogr.OFTString), ("start_node", ogr.OFTString),
     ("end_node", ogr.OFTString), ("flags", ogr.OFTInteger64),
     ("line_name", ogr.OFTString), ("operator", ogr.OFTString), ("note", ogr.OFTString),
-    ("n02", ogr.OFTInteger), ("source", ogr.OFTString),
 )
 META_FIELDS = (
     ("schema_version", ogr.OFTInteger), ("origin_latitude", ogr.OFTReal),
@@ -92,12 +91,14 @@ def node_feature(layer, node):
 
 
 def segment_feature(layer, graph, segment):
-    return feature(layer, fid(segment.id), {
+    fields = {
         "segment_id": segment.id, "start_node": segment.a, "end_node": segment.b,
         "flags": segment.flags, "line_name": segment.line_name, "operator": segment.operator,
-        "note": segment.note, "n02": int(segment.n02), "source": segment.source,
-    }, graph.ends(segment))
-
+        "note": segment.note,
+    }
+    if layer.GetLayerDefn().GetFieldIndex("source") >= 0:
+        fields["n02"], fields["source"] = segment.legacy_attribution
+    return feature(layer, fid(segment.id), fields, graph.ends(segment))
 
 def write_feature(layer, row, exists=False):
     result = layer.SetFeature(row) if exists else layer.CreateFeature(row)
@@ -209,6 +210,7 @@ class Package:
                 if any(not math.isfinite(number) for number in (*point, elevation, heading) if number is not None):
                     raise EditorError(f"{identifier} の座標または数値属性が無効です。")
                 graph.nodes[identifier] = Node(identifier, point, elevation, heading, item["note"])
+            legacy_attribution = segment_layer.GetLayerDefn().GetFieldIndex("source") >= 0
             for item in segment_layer:
                 identifier = item["segment_id"]
                 ensure_identifier(identifier, "S", item.GetFID(), graph.next_segment)
@@ -224,7 +226,7 @@ class Package:
                     raise EditorError(f"{identifier} の線形と両端のNodeが一致しません。")
                 source = Segment(
                     identifier, a, b, flags, item["line_name"], item["operator"], item["note"],
-                    bool(item["n02"]), item["source"],
+                    (item["n02"], item["source"]) if legacy_attribution else (0, ""),
                 )
                 graph.add_segment(a, b, source, identifier=identifier)
             return cls(path, graph, latitude, longitude, row["revision"])

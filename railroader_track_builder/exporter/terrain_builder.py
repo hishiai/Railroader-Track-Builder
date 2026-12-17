@@ -9,7 +9,7 @@ from .. import VERSION
 from .file_output import Output
 from .raster_sources import RasterSources
 from .terrain import ExportError
-from .terrain_tiles import riff_bytes, stage_terrain_metadata
+from .terrain_tiles import riff_bytes, stage_terrain_manifest
 
 
 @contextmanager
@@ -90,17 +90,8 @@ def prepare_terrain(terrain, missing, local_wkt, cache: Path, staging, manifest_
                 raise ExportError("必要な標高グリッドに欠損があります。")
             return heights, sources.cover(bounds)
 
-        def credits():
-            provenance = sources.credits()
-            provenance["processing"] = [
-                "WGS84 AEQD grid; bilinear DEM sampling at vertices; R16 quantization",
-                "Existing decoded edge samples reused; original RIFF tiles retained",
-                "WorldCover classes recoded for RBIO; nearest-neighbor sampling at cell centers",
-            ]
-            return provenance
-
         return _prepare_tiles(
-            terrain, missing, grids, credits, "取得・変換", staging, manifest_state, progress,
+            terrain, missing, grids, "取得・変換", staging, manifest_state, progress,
         )
 
 
@@ -112,22 +103,12 @@ def prepare_flat_terrain(terrain, missing, height, biome, staging, manifest_stat
     def grids(_bounds, resolution):
         return np.full((resolution, resolution), height, dtype=np.float64), cover
 
-    def credits():
-        return {
-            "elevation": {"provider": "uniform", "height_m": height},
-            "landcover": {"provider": "uniform", "rbio": biome},
-            "processing": [
-                "Uniform R16 height grid with neighboring RIFF elevations reused at shared edges",
-                "Uniform R8 land cover",
-            ],
-        }
-
-    return _prepare_tiles(terrain, missing, grids, credits, "平面生成", staging, manifest_state, progress)
+    return _prepare_tiles(terrain, missing, grids, "平面生成", staging, manifest_state, progress)
 
 
-def _prepare_tiles(terrain, missing, grids, credits, label, staging, manifest_state, progress):
+def _prepare_tiles(terrain, missing, grids, label, staging, manifest_state, progress):
     if not missing:
-        return [], None
+        return []
     pending = sorted(missing, key=lambda index: (index[1], index[0]))
     count = len(pending)
     outputs = []
@@ -152,6 +133,5 @@ def _prepare_tiles(terrain, missing, grids, credits, label, staging, manifest_st
         outputs.append(Output(temporary, target, expected=None))
         progress.status = number, count, "地形タイルを準備しています…"
 
-    provenance = credits()
-    outputs.append(stage_terrain_metadata(terrain, staging, manifest_state, pending, provenance, progress))
-    return outputs, provenance
+    outputs.append(stage_terrain_manifest(terrain, staging, manifest_state, progress))
+    return outputs

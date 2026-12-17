@@ -1,15 +1,13 @@
 import math
-import re
 
 from qgis.core import (
     QgsCoordinateReferenceSystem, QgsTopologyPreservingSimplifier,
 )
 
 from .exporter.line_merge import xy
-from .exporter.line_processing import Projection, _simplify, collect_lines, connect_lines, import_fields, layer_crs, n02_fields
-from .exporter.project import complete_n02_source, n02_source_details
+from .exporter.line_processing import Projection, _simplify, collect_lines, connect_lines, import_fields, layer_crs
 from .exporter.terrain_plan import recommended_origin
-from .graph import EditorError, Graph, MIN_DISTANCE, Segment
+from .graph import EditorError, Graph, MIN_DISTANCE
 from .import_junctions import merge_junctions
 from .presets import IMPORT
 from .straight_reduction import reduce_straight_nodes
@@ -24,23 +22,8 @@ def local_crs(latitude, longitude):
     return crs
 
 
-def source_attribution(layer, credits):
-    if "N02_003" not in n02_fields(layer):
-        return credits, ""
-    origin = layer.source().partition("|")[0]
-    marks = re.findall(r"(?:^|[/\\])N02-((?:19|20)\d{2}|\d{2})(?=[_./\\-])", origin, re.IGNORECASE)
-    years = {int(mark) + (2000 if len(mark) == 2 else 0) for mark in marks}
-    inferred_year = next(iter(years)) if len(years) == 1 else None
-    credits = complete_n02_source(credits, inferred_year)
-    year, url = n02_source_details(credits)
-    if year and url:
-        return credits, f"N02の出典 {year}年度のデータページを記録します。"
-    return credits, "N02の使用年度とデータページのURLを［出典の補足］に入力してください。"
-
-
-def import_graph(layer, options, origin, credits, progress, *, next_ids=(1, 1), existing_nodes=()):
+def import_graph(layer, options, origin, progress, *, next_ids=(1, 1), existing_nodes=()):
     fields = import_fields(layer)
-    n02 = "N02_003" in n02_fields(layer)
     projection = Projection(layer_crs(layer), None, options.canvas_extent)
     progress.phase("入力ラインを抽出しています…", 0, 25)
     lines = collect_lines(layer, options, projection, progress, fields=fields)
@@ -56,7 +39,7 @@ def import_graph(layer, options, origin, credits, progress, *, next_ids=(1, 1), 
             curve = line.geometry.constGet()
             protected_positions.update(junction_position(xy(point)) for point in (curve.startPoint(), curve.endPoint()))
     lines = connect_lines(lines, options, projection, progress.span(45, 65))
-    graph = make_graph(lines, projection, options, fields, n02, credits, progress.span(65, 90), next_ids)
+    graph = make_graph(lines, projection, options, fields, progress.span(65, 90), next_ids)
     if IMPORT.reduce_straight_nodes:
         progress.phase("直線区間のNodeを整理しています…", 90, 100)
         for node in existing_nodes:
@@ -75,7 +58,7 @@ def junction_position(point):
     return tuple(round(value, 3) for value in point)
 
 
-def make_graph(lines, projection, options, fields, n02, credits, progress, next_ids):
+def make_graph(lines, projection, options, fields, progress, next_ids):
     progress.phase("NodeとSegmentを生成しています…", 0, 85)
     graph = Graph(next_node=next_ids[0], next_segment=next_ids[1])
     endpoints = set()
@@ -118,12 +101,10 @@ def make_graph(lines, projection, options, fields, n02, credits, progress, next_
         else:
             endpoints.update(key for key, allowed in zip((keys[0], keys[-1]), line.joinable) if allowed)
         attributes = dict(zip(fields, line.group or ()))
-        source = Segment(
-            "", "", "", line_name=attributes.get("N02_003") or "",
-            operator=attributes.get("N02_004") or "", n02=n02, source=credits,
-        )
+        line_name = attributes.get("N02_003") or ""
+        operator = attributes.get("N02_004") or ""
         for a, b in zip(keys, keys[1:]):
-            graph.add_segment(a, b, source)
+            graph.add_segment(a, b, line_name=line_name, operator=operator)
     if not graph.segments:
         raise EditorError("指定条件で使える入力ラインがありません。")
     progress.phase("取り込んだ線形の分岐Nodeを整理しています…", 85, 100)
